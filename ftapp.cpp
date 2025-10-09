@@ -8,9 +8,31 @@
 #include <strings.h>
 #include <iostream>
 #include <cstring>
+#include <chrono>
+#include <iomanip>
+#include <sys/stat.h>
+
 
 const size_t BUFF_SIZE = 4096;
 const size_t FILENAME = 256;
+
+#define GREEN "\033[32m"
+#define CYAN "\033[36m"
+#define RESET "\033[0m"
+#define YELLOW "\033[33m"
+
+void progersBarr(double progeress, double speddMBps)
+{
+  int barWidth = 50;
+  int pos = static_cast<int>(barWidth * progeress);
+  std::cout<<"\r[";
+  for(int i = 0; i < barWidth; i++)
+  {
+    std::cout<<(i < pos ? GREEN "#" RESET : " ");
+  }
+  std::cout<<"]"<<std::fixed<<std::setprecision(1)<<(progeress * 100.0)<<"% "
+    <<std::setprecision(2)<<CYAN<<speddMBps<<"MB/s "<<RESET<<std::flush;
+}
 
 void fail(const char* str)
 {
@@ -25,19 +47,31 @@ void sendFile(int sock_fd, const char* filename)
   {
     fail("Failed to open a file");
   }
+  
+  struct stat st;
+  stat(filename, &st);
+  size_t totalSize = st.st_size;
 
   const char* base = strrchr(filename, '/');
   const char* name = base ? base + 1 : filename;
   write(sock_fd, name, strlen(name) + 1);
 
   char buffer[BUFF_SIZE];
-  size_t n;
+  size_t n, sent = 0;
+  auto start = std::chrono::high_resolution_clock::now();
   while((n = fread(buffer, 1, sizeof(buffer), fp)) > 0)
   {
     if(write(sock_fd, buffer, n) < 0)
     {
       fail("Failed to write");
     }
+    sent += n;
+
+    auto now = std::chrono::high_resolution_clock::now();
+    double elapesd = std::chrono::duration<double>(now - start).count();
+    double speddMBps = (sent/(1024.0*1024.0))/elapesd;
+    double progeress = (double)sent / totalSize;
+    progersBarr(progeress, speddMBps);
   }
 
   fclose(fp);
@@ -70,7 +104,7 @@ void reciveFile(int sock_fd)
     fwrite(buffer, 1, n, fp);
   }
   fclose(fp);
-  std::cout<<"File received successfully: "<<filename<<std::endl;   
+  std::cout<<"\n"<<CYAN<<"File received successfully: "<<filename<<RESET<<std::endl;   
 }
 
 int main(int argc, char* argv[])
@@ -145,6 +179,7 @@ int main(int argc, char* argv[])
       {
         fail("Failed to connect the socket");
       }
+      std::cout<<CYAN<<"Sending file "<<RESET<<std::endl;
       sendFile(sock_fd, filename);
       close(sock_fd);
     }
